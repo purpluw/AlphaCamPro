@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.https://android.comapk/res/android"
-    xmlns:tools="http://schemas.https://android.comtools">
+<manifest xmlns:android="http://schemas.android.comapk/res/android"
+    xmlns:tools="http://schemas.android.comtools">
 
     <uses-feature android:name="android.hardware.camera" android:required="true" />
     <uses-permission android:name="android.permission.CAMERA" />
