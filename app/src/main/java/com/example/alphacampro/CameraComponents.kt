@@ -6,7 +6,6 @@ import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import android.util.Range
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -14,9 +13,11 @@ import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
@@ -77,11 +78,8 @@ fun SonyDialWheel(items: List<String>, selectedIndex: Int, onIndexChange: (Int) 
                     onDragEnd = { dragAcc = 0f },
                     onHorizontalDrag = { _, dragAmount ->
                         dragAcc += dragAmount
-                        if (dragAcc > 35f && selectedIndex > 0) {
-                            onIndexChange(selectedIndex - 1); dragAcc = 0f
-                        } else if (dragAcc < -35f && selectedIndex < items.lastIndex) {
-                            onIndexChange(selectedIndex + 1); dragAcc = 0f
-                        }
+                        if (dragAcc > 35f && selectedIndex > 0) { onIndexChange(selectedIndex - 1); dragAcc = 0f }
+                        else if (dragAcc < -35f && selectedIndex < items.lastIndex) { onIndexChange(selectedIndex + 1); dragAcc = 0f }
                     }
                 )
             }
@@ -104,19 +102,21 @@ fun SonyDialWheel(items: List<String>, selectedIndex: Int, onIndexChange: (Int) 
 }
 
 @Composable
-fun ExposureScaleBar(isManual: Boolean) {
+fun ExposureScaleBar(evOffset: Int) {
+    val marks = listOf("-2", "·", "·", "-1", "·", "·", "0", "·", "·", "+1", "·", "·", "+2")
+    val activeIdx = (evOffset + 6).coerceIn(0, marks.lastIndex)
     Row(
         modifier = Modifier.fillMaxWidth().height(18.dp).background(SonyBlack).padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        listOf("-2", "·", "·", "-1", "·", "·", "0", "·", "·", "+1", "·", "·", "+2").forEach { mark ->
+        marks.forEachIndexed { idx, mark ->
+            val isCursor = idx == activeIdx
             Text(
-                text = mark,
-                color = if (mark == "0") SonyOrange else SonyGray,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = if (mark == "0") FontWeight.Bold else FontWeight.Normal
+                text = if (isCursor && mark == "·") "▲" else mark,
+                color = if (isCursor) SonyOrange else if (mark == "0") SonyWhite else SonyGray,
+                fontSize = 9.sp, fontFamily = FontFamily.Monospace,
+                fontWeight = if (isCursor) FontWeight.ExtraBold else FontWeight.Normal
             )
         }
     }
@@ -127,10 +127,7 @@ fun HorizonLevelOverlay(rollAngle: Float) {
     val normalized = (rollAngle - 90f).coerceIn(-45f, 45f)
     val isLevel = abs(normalized) < 1.5f
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.width(140.dp).height(2.dp).rotate(-normalized)
-                .background(if (isLevel) SonyGreen else SonyWhite.copy(alpha = 0.75f))
-        )
+        Box(Modifier.width(140.dp).height(2.dp).rotate(-normalized).background(if (isLevel) SonyGreen else SonyWhite.copy(0.75f)))
     }
 }
 
@@ -197,19 +194,17 @@ fun ManualFocusBar(value: Float, onValueChange: (Float) -> Unit, modifier: Modif
 }
 
 @Composable
-fun SonyMenuOverlay(onClose: () -> Unit, onSwitchFocus: () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxSize().background(SonyBlack.copy(0.9f)).padding(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+fun SonyMenuOverlay(aspect16x9: Boolean, onToggleAspect: () -> Unit, onReset: () -> Unit, onClose: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize().background(SonyBlack.copy(0.92f)).padding(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SONY ALPHA MENU", color = SonyOrange, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                Text("CLOSE [X]", color = SonyWhite, fontSize = 12.sp, modifier = Modifier.clickable { onClose() })
+                Text("SONY ALPHA PHOTO PRO — MENU", color = SonyOrange, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text("[X] ЗАКРЫТЬ", color = SonyWhite, fontSize = 11.sp, modifier = Modifier.clickable { onClose() })
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(SonyOrange))
-            Text("• Режим фокусировки (AF-C / MF)", color = SonyWhite, fontSize = 13.sp, modifier = Modifier.clickable { onSwitchFocus() }.padding(vertical = 4.dp))
-            Text("• Формат файла: JPEG (Fine)", color = SonyGray, fontSize = 13.sp)
-            Text("• Спуск затвора: Кнопка громкости / Экран", color = SonyGray, fontSize = 13.sp)
+            Text("• Формат кадра: ${if (aspect16x9) "16:9 (9M)" else "4:3 (12M)"}  [Нажми для смены]", color = SonyWhite, fontSize = 12.sp, modifier = Modifier.clickable { onToggleAspect() }.padding(vertical = 3.dp))
+            Text("• Кнопка громкости: Физический спуск затвора", color = SonyGray, fontSize = 11.sp)
+            Text("• Сбросить все настройки камеры по умолчанию", color = SonyOrange, fontSize = 12.sp, modifier = Modifier.clickable { onReset() }.padding(vertical = 3.dp))
         }
     }
 }
@@ -235,7 +230,8 @@ fun parseShutterToNanos(shutter: String): Long {
 @Composable
 fun RealManualCameraPreview(
     imageCapture: ImageCapture, zoomRatio: Float, isManualMode: Boolean, iso: Int,
-    shutterSpeedStr: String, wbMode: String, isManualFocus: Boolean, focusDist: Float, aeLock: Boolean
+    shutterSpeedStr: String, evStepIndex: Int, wbMode: String, isManualFocus: Boolean,
+    focusDist: Float, aeLock: Boolean, focusTrigger: Int
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -254,28 +250,39 @@ fun RealManualCameraPreview(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    LaunchedEffect(cameraRef, zoomRatio, isManualMode, iso, shutterSpeedStr, wbMode, isManualFocus, focusDist, aeLock) {
+    // Принудительный автофокус по кнопке AF-ON
+    LaunchedEffect(focusTrigger) {
+        if (focusTrigger > 0) {
+            val cam = cameraRef ?: return@LaunchedEffect
+            val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
+            val point = factory.createPoint(0.5f, 0.5f)
+            cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+        }
+    }
+
+    LaunchedEffect(cameraRef, zoomRatio, isManualMode, iso, shutterSpeedStr, evStepIndex, wbMode, isManualFocus, focusDist, aeLock) {
         val cam = cameraRef ?: return@LaunchedEffect
         cam.cameraControl.setZoomRatio(zoomRatio)
+        cam.cameraControl.setExposureCompensationIndex(if (isManualMode) 0 else evStepIndex)
+
         val cam2Control = Camera2CameraControl.from(cam.cameraControl)
         val optionsBuilder = CaptureRequestOptions.Builder()
 
-        // Фикс для Samsung Exynos 9810: включаем полный ручной контроль
         if (isManualMode) {
             val expNanos = parseShutterToNanos(shutterSpeedStr)
             optionsBuilder
-                .setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                .setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_OFF)
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                 .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
                 .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, expNanos)
                 .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, expNanos.coerceAtLeast(33_333_333L))
         } else {
             optionsBuilder
+                .setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, aeLock)
         }
 
-        // Баланс белого
         val awb = when (wbMode) {
             "5500K" -> CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT
             "3200K" -> CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT
@@ -284,7 +291,6 @@ fun RealManualCameraPreview(
         }
         optionsBuilder.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awb)
 
-        // Ручной фокус MF
         if (isManualFocus) {
             optionsBuilder
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
@@ -311,6 +317,7 @@ fun takePhoto(context: Context, imageCapture: ImageCapture, onSaved: (Uri?) -> U
         override fun onImageSaved(output: ImageCapture.OutputFileResults) {
             Toast.makeText(context, "Сохранено", Toast.LENGTH_SHORT).show()
             onSaved(output.savedUri)
+cat << 'EOF' >> app/src/main/java/com/example/alphacampro/CameraComponents.kt
         }
         override fun onError(exc: ImageCaptureException) {
             Toast.makeText(context, "Ошибка: ${exc.message}", Toast.LENGTH_SHORT).show()
