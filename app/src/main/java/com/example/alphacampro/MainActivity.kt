@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     var onVolumeShutter: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -172,7 +173,7 @@ fun SonyPhotoProV2Screen(onRegisterShutter: (() -> Unit) -> Unit) {
                     .clickable { activePopup = if (activePopup == "MODE") null else "MODE" },
                 contentAlignment = Alignment.Center
             ) {
-                Text(currentMode, color = SonyBlack, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text(currentMode, color = SonyBlack, fontSize = 9.sp, maxLines = 1, fontWeight = FontWeight.ExtraBold)
             }
         }
         // 2. ЦЕНТРАЛЬНЫЙ ВИДОИСКАТЕЛЬ SONY PHOTO PRO
