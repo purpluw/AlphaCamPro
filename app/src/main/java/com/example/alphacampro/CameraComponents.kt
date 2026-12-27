@@ -3,8 +3,10 @@ package com.example.alphacampro
 import android.content.ContentValues
 import android.content.Context
 import android.hardware.camera2.CaptureRequest
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Range
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -22,16 +24,21 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
@@ -42,12 +49,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun LeftSonyBtn(text: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.width(52.dp).clip(RoundedCornerShape(4.dp)).background(SonyTileBg)
-            .border(1.dp, SonyGray.copy(0.4f), RoundedCornerShape(4.dp)).clickable { onClick() }.padding(vertical = 6.dp),
+        modifier = Modifier.width(50.dp).clip(RoundedCornerShape(4.dp)).background(SonyTileBg)
+            .border(1.dp, SonyGray.copy(0.4f), RoundedCornerShape(4.dp)).clickable { onClick() }.padding(vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = SonyWhite, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -59,28 +67,70 @@ fun SonyDialWheel(items: List<String>, selectedIndex: Int, onIndexChange: (Int) 
     val prev = items.getOrNull(selectedIndex - 1) ?: ""
     val curr = items[selectedIndex]
     val next = items.getOrNull(selectedIndex + 1) ?: ""
+    var dragAcc by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(SonyBlack)
-            .border(1.dp, SonyGray.copy(0.4f), RoundedCornerShape(6.dp)).padding(vertical = 4.dp, horizontal = 8.dp),
+            .border(1.dp, SonyGray.copy(0.5f), RoundedCornerShape(6.dp))
+            .pointerInput(selectedIndex) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { dragAcc = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        dragAcc += dragAmount
+                        if (dragAcc > 35f && selectedIndex > 0) {
+                            onIndexChange(selectedIndex - 1); dragAcc = 0f
+                        } else if (dragAcc < -35f && selectedIndex < items.lastIndex) {
+                            onIndexChange(selectedIndex + 1); dragAcc = 0f
+                        }
+                    }
+                )
+            }
+            .padding(vertical = 4.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = prev, color = SonyGray, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                modifier = Modifier.clickable(enabled = selectedIndex > 0) { onIndexChange(selectedIndex - 1) }.padding(4.dp)
-            )
+            Text(prev, color = SonyGray, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.clickable(enabled = selectedIndex > 0) { onIndexChange(selectedIndex - 1) }.padding(3.dp))
             Text(curr, color = SonyOrange, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold)
-            Text(
-                text = next, color = SonyGray, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                modifier = Modifier.clickable(enabled = selectedIndex < items.lastIndex) { onIndexChange(selectedIndex + 1) }.padding(4.dp)
-            )
+            Text(next, color = SonyGray, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.clickable(enabled = selectedIndex < items.lastIndex) { onIndexChange(selectedIndex + 1) }.padding(3.dp))
         }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             repeat(15) { idx ->
                 Box(Modifier.width(if (idx == 7) 2.dp else 1.dp).height(if (idx == 7) 7.dp else 4.dp).background(if (idx == 7) SonyOrange else SonyGray))
             }
         }
+    }
+}
+
+@Composable
+fun ExposureScaleBar(isManual: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(18.dp).background(SonyBlack).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        listOf("-2", "·", "·", "-1", "·", "·", "0", "·", "·", "+1", "·", "·", "+2").forEach { mark ->
+            Text(
+                text = mark,
+                color = if (mark == "0") SonyOrange else SonyGray,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (mark == "0") FontWeight.Bold else FontWeight.Normal
+            )
+        }
+    }
+}
+
+@Composable
+fun HorizonLevelOverlay(rollAngle: Float) {
+    val normalized = (rollAngle - 90f).coerceIn(-45f, 45f)
+    val isLevel = abs(normalized) < 1.5f
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.width(140.dp).height(2.dp).rotate(-normalized)
+                .background(if (isLevel) SonyGreen else SonyWhite.copy(alpha = 0.75f))
+        )
     }
 }
 
@@ -101,7 +151,7 @@ fun AlphaActionBtn(label: String, isActive: Boolean, modifier: Modifier = Modifi
 @Composable
 fun SonyFnBox(title: String, value: String, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
-        modifier = modifier.height(42.dp).clickable { onClick() },
+        modifier = modifier.height(40.dp).clickable { onClick() },
         color = SonyTileBg,
         shape = RoundedCornerShape(4.dp),
         border = BorderStroke(1.dp, if (isSelected) SonyOrange else SonyGray.copy(0.3f))
@@ -131,6 +181,40 @@ fun SonyPopupStrip(items: List<String>, selectedIndex: Int, onSelect: (Int) -> U
 }
 
 @Composable
+fun ManualFocusBar(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.width(240.dp).clip(RoundedCornerShape(6.dp)).background(SonyPanel.copy(0.88f))
+            .border(1.dp, SonyOrange.copy(0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("MF", color = SonyOrange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Slider(
+            value = value, onValueChange = onValueChange, modifier = Modifier.weight(1f).height(26.dp),
+            colors = SliderDefaults.colors(thumbColor = SonyOrange, activeTrackColor = SonyOrange)
+        )
+        Text("∞", color = SonyWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun SonyMenuOverlay(onClose: () -> Unit, onSwitchFocus: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(SonyBlack.copy(0.9f)).padding(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("SONY ALPHA MENU", color = SonyOrange, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Text("CLOSE [X]", color = SonyWhite, fontSize = 12.sp, modifier = Modifier.clickable { onClose() })
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(SonyOrange))
+            Text("• Режим фокусировки (AF-C / MF)", color = SonyWhite, fontSize = 13.sp, modifier = Modifier.clickable { onSwitchFocus() }.padding(vertical = 4.dp))
+            Text("• Формат файла: JPEG (Fine)", color = SonyGray, fontSize = 13.sp)
+            Text("• Спуск затвора: Кнопка громкости / Экран", color = SonyGray, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
 fun RuleOfThirdsGrid() {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val stroke = 1.dp.toPx()
@@ -150,7 +234,8 @@ fun parseShutterToNanos(shutter: String): Long {
 @OptIn(ExperimentalCamera2Interop::class)
 @Composable
 fun RealManualCameraPreview(
-    imageCapture: ImageCapture, zoomRatio: Float, isManualMode: Boolean, iso: Int, shutterSpeedStr: String, aeLock: Boolean
+    imageCapture: ImageCapture, zoomRatio: Float, isManualMode: Boolean, iso: Int,
+    shutterSpeedStr: String, wbMode: String, isManualFocus: Boolean, focusDist: Float, aeLock: Boolean
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -169,28 +254,52 @@ fun RealManualCameraPreview(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    LaunchedEffect(cameraRef, zoomRatio, isManualMode, iso, shutterSpeedStr, aeLock) {
+    LaunchedEffect(cameraRef, zoomRatio, isManualMode, iso, shutterSpeedStr, wbMode, isManualFocus, focusDist, aeLock) {
         val cam = cameraRef ?: return@LaunchedEffect
         cam.cameraControl.setZoomRatio(zoomRatio)
         val cam2Control = Camera2CameraControl.from(cam.cameraControl)
         val optionsBuilder = CaptureRequestOptions.Builder()
+
+        // Фикс для Samsung Exynos 9810: включаем полный ручной контроль
         if (isManualMode) {
+            val expNanos = parseShutterToNanos(shutterSpeedStr)
             optionsBuilder
+                .setCaptureRequestOption(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                 .setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
-                .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, parseShutterToNanos(shutterSpeedStr))
+                .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, expNanos)
+                .setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, expNanos.coerceAtLeast(33_333_333L))
         } else {
             optionsBuilder
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, aeLock)
         }
+
+        // Баланс белого
+        val awb = when (wbMode) {
+            "5500K" -> CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT
+            "3200K" -> CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT
+            "6500K" -> CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+            else -> CaptureRequest.CONTROL_AWB_MODE_AUTO
+        }
+        optionsBuilder.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, awb)
+
+        // Ручной фокус MF
+        if (isManualFocus) {
+            optionsBuilder
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                .setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, (1f - focusDist) * 10f)
+        } else {
+            optionsBuilder.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+        }
+
         cam2Control.setCaptureRequestOptions(optionsBuilder.build())
     }
 
     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
 }
 
-fun takePhoto(context: Context, imageCapture: ImageCapture) {
+fun takePhoto(context: Context, imageCapture: ImageCapture, onSaved: (Uri?) -> Unit) {
     val name = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(System.currentTimeMillis())
     val contentValues = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, "SONY_PRO_$name")
@@ -199,7 +308,12 @@ fun takePhoto(context: Context, imageCapture: ImageCapture) {
     }
     val outputOptions = ImageCapture.OutputFileOptions.Builder(context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues).build()
     imageCapture.takePicture(outputOptions, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
-        override fun onImageSaved(output: ImageCapture.OutputFileResults) { Toast.makeText(context, "Сохранено в Галерею", Toast.LENGTH_SHORT).show() }
-        override fun onError(exc: ImageCaptureException) { Toast.makeText(context, "Ошибка: ${exc.message}", Toast.LENGTH_SHORT).show() }
+        override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+            Toast.makeText(context, "Сохранено", Toast.LENGTH_SHORT).show()
+            onSaved(output.savedUri)
+        }
+        override fun onError(exc: ImageCaptureException) {
+            Toast.makeText(context, "Ошибка: ${exc.message}", Toast.LENGTH_SHORT).show()
+        }
     })
 }
